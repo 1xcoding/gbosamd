@@ -17,6 +17,7 @@ Read `README.md` (what/how) and `HANDOFF.md` (chronological log of every bug and
 - The laptop has no shell/adb. All evidence comes from logs on the stick. Ask the user to boot the stick
   and choose **1 (Update)**, which copies the NVMe install's last 3 boots to
   `gbos/logs/boot-N/nvme-logs/` on the stick. Then plug the stick into the Mac.
+- If the user asks for an update they will copy by hand (no `.img`, no `dd`), follow `AGENT_UPDATE_PACK.md`: build a folder with only the changed files plus `README.txt`/`SHA256SUMS`, sync the same files to `usb/` and commit.
 - Deploy = `tools/deploy_stick.sh` (copies only changed files, verifies after a remount, ejects the right disk: seconds), then the user boots the stick and picks **1**.
   The updater skips the unchanged big items (system image, firmware, modules; `UPDATE_FULL=1` in gbos.cfg forces everything), so an Update is about a minute, and it saves the previous boots' logs first: one stick boot both reads the last test and applies the next change (no separate "save logs" boot). Kernel changes go to
   **both** `/Volumes/EFI/EFI/BOOT/BOOTX64.EFI` (what the firmware boots) and `GBOS/EFI/BOOT/`.
