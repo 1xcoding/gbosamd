@@ -163,7 +163,7 @@ changing anything.
 
 ## Tested laptops
 
-Reports from people who booted the stick (updated 2026-11-18). A row says what was reported, not what the newest build can do. The same list is on
+Reports from people who booted the stick (updated 2026-11-26). A row says what was reported, not what the newest build can do. The same list is on
 [gbos86.com/hardware](https://gbos86.com/hardware); the source of truth is [`website/laptops.py`](website/laptops.py).
 
 | Laptop | CPU | Result | Works | Does not work / notes |
@@ -178,6 +178,7 @@ Reports from people who booted the stick (updated 2026-11-18). A row says what w
 | Lenovo ThinkPad T480 | Core i5-8350U, 16 GB | **Works** | Wi-Fi, Bluetooth, sound, touchpad, touchscreen, keyboard, brightness, display, webcam (installed) | Slow to wake; Wi-Fi needs a toggle after sleep |
 | MSI Sword 16 HX | Core i7-13700HX | **Works** | Reported as working perfectly out of the box, used daily for a week | Games (the one exception named). Discord report |
 | Dell Inspiron 14 5440 | Core i3-1305U | **Works** | Display (i915), Wi-Fi, Bluetooth, sound, TalkBack from the first boot, installed next to another OS | Speakers were quiet until the volume 87 change; spoken boot menu fixed 2026-11-05 (kernel #46) |
+| MEGABOOK K16S AMD 7000 | Ryzen 7 7735HS, Radeon 680M (`1002:1681`, RDNA2) | Partly | Desktop rendered by RADV on the Radeon (`CPU compositing=0`), `amdgpu` modeset and install to NVMe; boot logs 2026-11-26 | Peripherals (Wi-Fi, sound, touchpad, camera) not verified from those logs. AMD is experimental |
 | HP OmniBook 5 | Ryzen 7 8840U, Radeon 780M | **Works** | Desktop (AMD, RADV build), sound | Speaker volume low. AMD is experimental; needed the RADV protected-memory fix and the `/dev/snd` fix (kernel #37) |
 | Acer Aspire A515-46 | Ryzen 3 3350U | **Works** | Desktop, sound | Speaker volume low. AMD is experimental; needed the audio config and `/dev/snd` fixes (kernel #37) |
 | HP Spectre x360 14-ef0xxx | Core i7-1255U | **Works** | Everything except the camera (live, kernel #37) | Camera (IPU6 + Hi-556, no driver). Issue 10 |
@@ -224,7 +225,7 @@ The kernel (#31) builds drivers for most Intel-era laptops as **modules**, and b
 | Area | Covered |
 |---|---|
 | CPU | Anything the ISA-emulation kernel handles: 4th gen (Haswell) and newer **with AVX2** (CPUs lacking AVX2, such as Celeron/Pentium/Atom or Sandy/Ivy Bridge, halt at boot with a clear message, as AOSP's dynamic linker executes AVX2 instructions); the Googlebook OS needs instructions older CPUs lack, so it is emulated (slow on pre-2021 CPUs) |
-| Graphics / display / brightness | `i915` (Gen9 to Raptor Lake) + ACPI video/backlight; `xe` for newer parts (needs its own firmware, in firmware release v35; the colour/gamma fixes are i915-only). **AMD Radeon (`amdgpu`): experimental, software rendering only** (CPU-drawn, slow; see below; **untested on hardware**) |
+| Graphics / display / brightness | `i915` (Gen9 to Raptor Lake) + ACPI video/backlight; `xe` for newer parts (needs its own firmware, in firmware release v35; the colour/gamma fixes are i915-only). **AMD Radeon (`amdgpu`): experimental**; RADV renders on the GPU when its HAL is present (tested on RENOIR and RDNA2/Radeon 680M), otherwise SwiftShader draws on the CPU (slow; see below) |
 | Wi-Fi | Intel (`iwldvm`: 7260/7265, `iwlmvm`: 8265 to AX211/BE200), Realtek rtw88/rtw89, MediaTek mt7921/7922/7925, Qualcomm ath10k/ath11k, Broadcom brcmfmac |
 | Bluetooth | `btusb` with Intel/Realtek/MediaTek/Qualcomm/Broadcom, Intel PCIe BT |
 | Sound | Legacy HDA with every common codec, **or** SOF (Intel DSP, DMIC, SoundWire); the kernel picks per machine (`snd_intel_dspcfg`). The audio HAL config is generated for the card that appears (`hook.sh`) |
@@ -281,11 +282,11 @@ NDK r30 in Docker (about 10 minutes after the downloads) and writes `build/radv/
 `libcutils/liblog/libnativewindow/libsync/libz` + bionic). Copy it to `usb/patched/`; with `GPU_VULKAN=auto` (default) `hook.sh` then binds it over
 `vulkan.intel.so` instead of SwiftShader when `amdgpu` is bound (`GPU_VULKAN=swiftshader` goes back). It reaches the desktop on an
 MSI Modern 15 B7M (Ryzen 5 7530U, Barcelo, RADV RENOIR), and video previews in Play Store and Photos play. Known problems on that machine: Photos cannot open
-HEVC clips (the software HEVC decoder fails), the pointer renders as a red square, and the built-in touchpad is absent; AMD pinctrl/GPIO is now enabled in the generic kernel profile, but that touchpad change still needs hardware verification. See `HANDOFF.md`.
+HEVC clips (the software HEVC decoder fails), the pointer renders as a red square, and the built-in touchpad is absent; AMD pinctrl/GPIO is now enabled in the generic kernel profile, but that touchpad change still needs hardware verification. A MEGABOOK K16S AMD 7000 (Ryzen 7 7735HS, Radeon 680M / `1002:1681`, RDNA2) also reached the desktop with RADV and `CPU compositing=0`; its boot log shows `amdgpu` modesetting with Rembrandt firmware (see `HANDOFF.md`, 2026-11-26). `hook.sh` selects RADV for both `amdgpu` and `radeon`; `getprop ro.gbos.gpu_driver` tells you which HAL is bound.
 `tools/test_gpu_select.sh` tests only the driver-selection logic.
 
 `GPU_SOFTWARE` in `gbos.cfg`: `auto` (default; never changes anything while an Intel GPU is present), `1` (force, for testing on Intel), `0` (never).
-Expect a working desktop; use a lower `RESOLUTION` if it crawls. The AMD CPU side (Ryzen) has been tested on one MSI Modern 15 B7M (Ryzen 5 7530U).
+Expect a working desktop; use a lower `RESOLUTION` if it crawls. The AMD CPU side (Ryzen) has been tested on MSI Modern 15 B7M (Ryzen 5 7530U) and MEGABOOK K16S AMD 7000 (Ryzen 7 7735HS).
 `tools/test_gpu_select.sh` tests the decision logic and `tools/swiftshader-android/qemu/run.py` smoke-tests the
 driver inside Google's userspace under QEMU.
 

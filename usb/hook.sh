@@ -407,6 +407,17 @@ gbos_gpu_intel_pci() {
   done
   return 1
 }
+# AMD display controller (vendor 1002), or an AMD DRM driver bound. Covers GCN/Vega APUs as well as
+# RDNA2/RDNA3 APUs (e.g. Ryzen 7 7735HS's Radeon 680M). Sets GPU_AMD for logging and the build.prop tag.
+gbos_gpu_amd_check() {
+  GPU_AMD=0
+  if gbos_gpu_cards 2>/dev/null | grep -qE ' (amdgpu|radeon)$'; then GPU_AMD=1; return 0; fi
+  for d in ${SYSFS:-/sys}/bus/pci/devices/*; do
+    [ -e "$d/class" ] || continue
+    case "$(cat $d/class)" in 0x03*) [ "$(cat $d/vendor)" = 0x1002 ] && { GPU_AMD=1; return 0; };; esac
+  done
+  return 1
+}
 # Checks if an Intel GPU has native Vulkan hardware support in Google's image (Gen 9 Skylake+).
 # Older Intel GPUs (Gen 8 Broadwell, Haswell, Valleyview, Cherryview, Ivy Bridge, Sandy Bridge)
 # are rejected by Google's vulkan.intel.so (devinfo->ver < 9) and must fall back to SwiftShader.
@@ -438,12 +449,13 @@ gbos_gpu_intel_has_vulkan() {
 }
 # Sets GPU_SW=1 (software rendering wanted) or 0 and logs why. $1 = seconds to wait for a non-Intel driver to bind.
 gbos_gpu_decide() {
-  GPU_SW=0
+  GPU_SW=0; GPU_AMD=0; GPU_CPU=0; GPU_DRIVER=unknown
   case "${GPU_SOFTWARE:-auto}" in
     0) log "hook: software rendering: off (GPU_SOFTWARE=0)"; return 0;;
     1) GPU_SW=1; log "hook: software rendering: on (GPU_SOFTWARE=1, forced)"; return 0;;
   esac
   w=0; real=; intel=
+  gbos_gpu_amd_check
   while :; do
     real=; intel=
     for e in $(gbos_gpu_cards | tr ' ' ','); do
@@ -453,6 +465,7 @@ gbos_gpu_decide() {
     # Intel (bound, or at least present on the PCI bus): check if supported by image Vulkan driver (Gen 9+)
     if [ -n "$intel" ]; then
       if gbos_gpu_intel_has_vulkan "$intel"; then
+        GPU_DRIVER=intel
         log "hook: software rendering: off (auto; Intel GPU driver $intel bound, Gen 9+ hardware Vulkan supported)"
         return 0
       else
@@ -463,6 +476,7 @@ gbos_gpu_decide() {
     fi
     if gbos_gpu_intel_pci; then
       if gbos_gpu_intel_has_vulkan ""; then
+        GPU_DRIVER=intel
         log "hook: software rendering: off (auto; Intel display controller present)"
         return 0
       else
@@ -477,6 +491,7 @@ gbos_gpu_decide() {
   done
   if [ -n "$real" ]; then
     GPU_SW=1; log "hook: software rendering: on (auto; no Intel GPU, DRM:$real, after ${w}s)"
+    [ "$GPU_AMD" = 1 ] && log "hook: AMD Radeon detected (amdgpu/RADV path; vendor 1002 display controller)"
   else
     log "hook: software rendering: off (auto; no DRM GPU driver bound after ${w}s; cards: $(gbos_gpu_cards | tr '\n' ';'))"
   fi
@@ -487,25 +502,48 @@ gbos_gpu_bind() {
   if [ "$(sha256sum "$3" | cut -d' ' -f1)" != "$4" ]; then log "hook: software rendering: $1 NOT replaced (unexpected original, new Google build?)"; return 1; fi
   mount --bind "$G/patched/$2" "$3" && log "hook: software rendering: $1 replaced" || { log "hook: software rendering: $1 bind FAILED"; return 1; }
 }
-# radv or swiftshader: which Vulkan driver to use (GPU_VULKAN=radv|swiftshader forces one; auto = RADV only if the stick has it and amdgpu is bound).
+# radv or swiftshader: which Vulkan driver to use (GPU_VULKAN=radv|swiftshader forces one; auto = RADV only if the stick has it and an AMD DRM driver is bound).
+# RADV uses the GPU itself (Radeon 680M / RDNA2 included); SwiftShader draws everything on the CPU.
 gbos_gpu_vulkan() {
   case "${GPU_VULKAN:-auto}" in
     swiftshader) echo swiftshader; return 0;;
     radv) echo radv; return 0;;
   esac
-  if [ -f "$G/patched/vulkan.radv.so" ] && gbos_gpu_cards | grep -q ' amdgpu$'; then echo radv; else echo swiftshader; fi
+  if [ -f "$G/patched/vulkan.radv.so" ] && gbos_gpu_cards | grep -qE ' (amdgpu|radeon)$'; then echo radv; else echo swiftshader; fi
 }
 # (a) gralloc: minigbm gets a backend for DRM driver "amdgpu" (linear dumb buffers); libgbm (camera/codec HALs) likewise.
 # (b) SwiftShader over the Intel Vulkan driver. Without (a) or (b) nothing can draw, so any failure there cancels the prop changes.
 gbos_gpu_enable() {
   V=${NEWROOT:-/new}/vendor
+  GPU_DRIVER=none
   gbos_gpu_bind "gralloc (libminigbm_gralloc, amdgpu backend)" libminigbm_gralloc.amdgpu.so $V/lib64/libminigbm_gralloc.so $GBOS_GRALLOC_SHA || GPU_SW=0
   gbos_gpu_bind "libgbm (amdgpu backend)" libgbm.amdgpu.so $V/lib64/libgbm.so $GBOS_LIBGBM_SHA
-  # RADV (Mesa's AMD Vulkan driver, tools/radv-android/build.sh) when it is on the stick and an amdgpu card is bound; otherwise (or when it
-  # cannot be bound) SwiftShader. GPU_VULKAN in gbos.cfg: auto (default), radv, swiftshader.
-  if [ "$(gbos_gpu_vulkan)" = radv ] && gbos_gpu_bind "Vulkan driver (RADV, AMD GPU)" vulkan.radv.so $V/lib64/hw/vulkan.intel.so $GBOS_VKINTEL_SHA; then :
-  else gbos_gpu_bind "Vulkan driver (SwiftShader, CPU)" vulkan.swiftshader.so $V/lib64/hw/vulkan.intel.so $GBOS_VKINTEL_SHA || GPU_SW=0
+  # RADV (Mesa's AMD Vulkan driver, tools/radv-android/build.sh --install) when it is on the stick and an AMD DRM driver is bound; otherwise
+  # (or when it cannot be bound) SwiftShader. GPU_VULKAN in gbos.cfg: auto (default), radv, swiftshader.
+  if [ "$(gbos_gpu_vulkan)" = radv ] && gbos_gpu_bind "Vulkan driver (RADV, AMD GPU)" vulkan.radv.so $V/lib64/hw/vulkan.intel.so $GBOS_VKINTEL_SHA; then
+    GPU_DRIVER=radv
+  else
+    gbos_gpu_bind "Vulkan driver (SwiftShader, CPU)" vulkan.swiftshader.so $V/lib64/hw/vulkan.intel.so $GBOS_VKINTEL_SHA || GPU_SW=0
+    [ "$GPU_SW" = 1 ] && GPU_DRIVER=swiftshader
   fi
+  # Only SwiftShader means the CPU composites: keep Google's blur/animation defaults when RADV drives the Radeon.
+  if [ "$GPU_DRIVER" = radv ]; then GPU_CPU=0; else GPU_CPU=1; fi
+  log "hook: Vulkan driver in use: $GPU_DRIVER (GPU_VULKAN=${GPU_VULKAN:-auto}; CPU compositing=$GPU_CPU)"
+}
+# The vendor power HAL sends its GPU interrupt affinity hint through /dev/power/irq-by-name/xe, which vendor's
+# set_power_symlinks creates only for xe. On AMD (and on i915) point that name at the real GPU's IRQ so media
+# playback does the IRQ work on the same core as the GPU instead of a random one. Prints an init.rc snippet.
+gbos_gpu_irq_link() {
+  [ "${GPU_IRQ_LINK:-1}" = 1 ] || return 0
+  ls -d ${GBOS_PROC_IRQ:-/proc/irq}/*/xe >/dev/null 2>&1 && return 0
+  for _drv in i915 amdgpu radeon; do
+    for _gi in ${GBOS_PROC_IRQ:-/proc/irq}/*/$_drv; do
+      [ -e "$_gi" ] || continue
+      _gi=${_gi%/$_drv}; _gi=/proc/irq/${_gi##*/}
+      printf 'on property:init.svc.vendor.set_power_symlinks=stopped\n    symlink %s /dev/power/irq-by-name/xe\n' "$_gi"
+      return 0
+    done
+  done
 }
 # --- end software rendering ---
 
@@ -842,19 +880,11 @@ fi
     mkdir /data/system/devices/idc 0775 system system$IDCRC"
   fi
   # Google's power HAL (libperfmgr) writes the GPU interrupt's CPU affinity through /dev/power/irq-by-name/xe, a link that
-  # vendor's set_power_symlinks makes only for the xe driver. On i915 every write failed (1,374 "Failed to write to node" in
-  # boot-5's logcat, 2026-11-22) and the media-playback IRQ hint never applied. Point the same name at i915's interrupt; the IRQ
-  # number is the same kernel's after switch_root, so it is resolved here and the .rc line needs no shell.
-  GBOS_GPU_IRQ_LINK=
-  if [ "${GPU_IRQ_LINK:-1}" = 1 ] && ! ls -d ${GBOS_PROC_IRQ:-/proc/irq}/*/xe >/dev/null 2>&1; then
-    for _gi in ${GBOS_PROC_IRQ:-/proc/irq}/*/i915; do
-      [ -e "$_gi" ] || break
-      _gi=${_gi%/i915}; _gi=/proc/irq/${_gi##*/}
-      GBOS_GPU_IRQ_LINK="on property:init.svc.vendor.set_power_symlinks=stopped
-    symlink $_gi /dev/power/irq-by-name/xe"
-      log "hook: power HAL: /dev/power/irq-by-name/xe -> $_gi (i915's interrupt; vendor only links xe)"
-      break
-    done
+  # vendor's set_power_symlinks makes only for the xe driver. On i915 and on AMD every write otherwise failed and the
+  # media-playback IRQ hint never applied. Point that name at the real GPU's interrupt (i915, amdgpu or radeon).
+  GBOS_GPU_IRQ_LINK=$(gbos_gpu_irq_link)
+  if [ -n "$GBOS_GPU_IRQ_LINK" ]; then
+    log "hook: power HAL: /dev/power/irq-by-name/xe -> $(printf '%s\n' "$GBOS_GPU_IRQ_LINK" | sed -n 's/^    symlink \([^ ]*\) .*/\1/p')"
   fi
   GBOS_SENSOR_TRIAL_START=
   GBOS_TABLET_MODE_START=
@@ -1285,13 +1315,16 @@ if [ "$DEVICE_MODEL" = "auto" ]; then
   fi
 fi
 DROP='^ro.boot.hypervisor.protected_vm.supported=|^ro.surface_flinger.has_wide_color_display=|^ro.surface_flinger.has_HDR_display='
-[ "$GPU_SW" = 1 ] && DROP="$DROP|^ro.surface_flinger.supports_background_blur=|^persist.sys.sf.disable_blurs=|^ro.launcher.blur.appLaunch=|^ro.vendor.hwc.use_overlay_planes=|^vendor.hwc.drm.use_overlay_planes=|^vendor.hwc.drm.scale_with_gpu=|^vendor.hwc.drm.enable_color_pipeline=|^ro.hwui.use_vulkan=|^ro.surface_flinger.default_composition_pixel_format=|^debug.renderengine.backend=|^debug.renderengine.graphite=|^debug.renderengine.graphite_desktop_optin=|^debug.renderengine.vulkan=|^ro.hwui.render_ahead=|^ro.surface_flinger.max_frame_buffer_acquired_buffers=|^debug.sf.enable_gl_backpressure="   # blur on the CPU is far too slow
+# CPU-only props are dropped only when SwiftShader really composites (RADV keeps Google's blur/animation defaults).
+[ "${GPU_CPU:-$GPU_SW}" = 1 ] && DROP="$DROP|^ro.surface_flinger.supports_background_blur=|^persist.sys.sf.disable_blurs=|^ro.launcher.blur.appLaunch=|^ro.hwui.render_ahead=|^ro.surface_flinger.max_frame_buffer_acquired_buffers=|^debug.sf.enable_gl_backpressure="
+[ "$GPU_SW" = 1 ] && DROP="$DROP|^ro.vendor.hwc.use_overlay_planes=|^vendor.hwc.drm.use_overlay_planes=|^vendor.hwc.drm.scale_with_gpu=|^vendor.hwc.drm.enable_color_pipeline=|^ro.hwui.use_vulkan=|^ro.surface_flinger.default_composition_pixel_format=|^debug.renderengine.backend=|^debug.renderengine.graphite=|^debug.renderengine.graphite_desktop_optin=|^debug.renderengine.vulkan="
 # drm_hwcomposer logs at VERBOSE on every frame on i915 ("Missing optional LOG_GAMMA_LUT property, falling back to
 # GAMMA_LUT": 5,745 lines in two minutes on the Latitude 7320, the largest logcat source). WARN keeps its real warnings,
 # which is what debugging the colour pipeline needs; DRMHWC_VERBOSE=1 in gbos.cfg keeps the vendor level.
 [ "${DRMHWC_VERBOSE:-0}" != 1 ] && DROP="$DROP|^log.tag.drmhwc=|^persist.log.tag.drmhwc="
 [ -n "$DENSITY" ] && DROP="$DROP|^ro.sf.lcd_density="
 [ -n "$DEVICE_MODEL" ] && DROP="$DROP|^ro.product.model=|^ro.product.vendor.model=|^ro.product.marketname=|^ro.product.vendor.marketname="
+DROP="$DROP|^ro.gbos.gpu_driver="
 { grep -v -E "$DROP" /new/vendor/build.prop
   echo "ro.surface_flinger.has_wide_color_display=false"
   echo "ro.surface_flinger.has_HDR_display=false"
@@ -1303,12 +1336,10 @@ DROP='^ro.boot.hypervisor.protected_vm.supported=|^ro.surface_flinger.has_wide_c
   # (2,142 of boot-5's logcat lines, 2026-11-22, pushing real logs out of the rotated files). It must keep running: it is what
   # inhibits the touchpad when the keyboard is attached and folded. ERROR keeps its real failures.
   echo "log.tag.touchpad-inhibitor=ERROR"
+  # radv = real GPU rendering on AMD (Radeon Vega / RDNA2 680M), swiftshader = CPU fallback, intel = Google's Intel driver.
+  # Visible with getprop and in logs/boot-N; getprop ro.gbos.software_rendering distinguishes CPU composition.
+  echo "ro.gbos.gpu_driver=${GPU_DRIVER:-unknown}"
   if [ "$GPU_SW" = 1 ]; then
-    echo "ro.surface_flinger.supports_background_blur=0"
-    # Read by optimize.sh: animations and window blur are only switched off while the CPU composites (hardware GPUs keep Google's defaults).
-    echo "ro.gbos.software_rendering=1"
-    echo "persist.sys.sf.disable_blurs=1"
-    echo "ro.launcher.blur.appLaunch=0"
     # Hardware cursor & overlay planes:
     # Intel KMS (i915/xe) has a dedicated hardware cursor plane (plane[44], format AR24).
     # DO NOT disable overlay/cursor planes on Intel: disabling them forces drm_hwcomposer to
@@ -1343,19 +1374,26 @@ DROP='^ro.boot.hypervisor.protected_vm.supported=|^ro.surface_flinger.has_wide_c
     # present failed for display: BAD_DISPLAY (2)" on every frame. RGBX_8888 maps to DRM_FORMAT_XBGR8888 (XB24),
     # which is natively supported on all Intel display generations, AMD, and CPU rendering.
     echo "ro.surface_flinger.default_composition_pixel_format=2"
-    # RenderEngine Skia backend:
-    # Google defaults to Graphite over Vulkan on desktop (debug.renderengine.graphite_desktop_optin=true).
-    # Graphite compiles Vulkan pipelines asynchronously at runtime, which saturates SwiftShader on CPU.
-    # Fall back to Ganesh (SkiaGL) via ANGLE: much lighter and 3-5x faster on 2-core / 4-thread CPUs.
+    # RenderEngine Skia backend: Google defaults to Graphite over Vulkan on desktop, which compiles pipelines
+    # asynchronously and saturates SwiftShader on CPU; it also hits the one-queue assertion above on RADV.
+    # Ganesh (SkiaGL) via ANGLE is the proven path for both Vulkan drivers here.
     echo "debug.renderengine.backend=skiaglthreaded"
     echo "debug.renderengine.graphite=false"
     echo "debug.renderengine.graphite_desktop_optin=false"
     echo "debug.renderengine.vulkan=false"
-    # Reduce frame queue latency: render immediately without 2-frame buffering
-    echo "ro.hwui.render_ahead=0"
-    echo "ro.surface_flinger.max_frame_buffer_acquired_buffers=2"
-    echo "debug.sf.enable_gl_backpressure=0"
     echo "debug.sf.rounded_corner_opaque_optimization=true"
+    # Only SwiftShader (CPU) needs blur and frame-queue compromises. On RADV the Radeon composites these itself:
+    # keep Google's animation/blur defaults, which look better and cost no CPU time. optimize.sh reads this prop.
+    if [ "${GPU_CPU:-$GPU_SW}" = 1 ]; then
+      echo "ro.surface_flinger.supports_background_blur=0"
+      echo "ro.gbos.software_rendering=1"
+      echo "persist.sys.sf.disable_blurs=1"
+      echo "ro.launcher.blur.appLaunch=0"
+      # Reduce frame queue latency: render immediately without 2-frame buffering (CPU only)
+      echo "ro.hwui.render_ahead=0"
+      echo "ro.surface_flinger.max_frame_buffer_acquired_buffers=2"
+      echo "debug.sf.enable_gl_backpressure=0"
+    fi
   fi
   if [ -n "$DENSITY" ]; then echo "ro.sf.lcd_density=$DENSITY"; fi
   if [ -n "$DEVICE_MODEL" ]; then

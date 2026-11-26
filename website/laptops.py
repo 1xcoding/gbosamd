@@ -5,7 +5,7 @@ status: works | partial | pending | no
 """
 from html import escape
 
-UPDATED = '2026-11-18'
+UPDATED = '2026-11-26'
 
 STATUS = {'works': 'Works', 'partial': 'Partly works', 'pending': 'Fix pending', 'no': 'Does not work'}
 
@@ -55,6 +55,11 @@ LAPTOPS = [
          broken='',
          notes='Kernel #46. The reporter uses a screen reader. TalkBack worked on the first boot; the spoken boot menu was silent because the HDA controller waits for the i915 audio component (fixed 2026-11-05). '
                'The speakers were about half as loud as they should be until the <code>Master Playback Volume</code> change (87) shipped.'),
+    dict(name='MEGABOOK K16S AMD 7000', cpu='Ryzen 7 7735HS, Radeon 680M (1002:1681, RDNA2)', status='partial',
+         works='Desktop rendered by RADV on the Radeon (<code>CPU compositing=0</code>), <code>amdgpu</code> modeset with Rembrandt firmware, install to NVMe',
+         broken='Wi-Fi, sound, touchpad and camera were not verified from the boot logs',
+         notes='Boot logs from 2026-11-26: <code>hook.sh</code> selected RADV with the patched minigbm/libgbm AMD backends; the installer copied all drivers successfully. '
+               'AMD graphics are experimental; this is the first RDNA2 log with real-GPU rendering.'),
     dict(name='HP OmniBook 5', cpu='Ryzen 7 8840U, Radeon 780M', status='works',
          works='Boots to the desktop (AMD graphics through the project\'s RADV Vulkan build), sound',
          broken='Speaker volume reported low',

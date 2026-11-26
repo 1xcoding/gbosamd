@@ -1,5 +1,27 @@
 # gbos-x86 handoff
 
+## 2026-11-26: Ryzen 7 7735HS / Radeon 680M drivers vendored from the working stick
+- Hardware evidence from `/home/droid/gbos/gbos/logs/boot-1/`: MEGABOOK K16S AMD 7000, Ryzen 7 7735HS
+  (`family 0x19 model 0x44`), AMD display controller `1002:1681` (YELLOW_CARP, Rembrandt VBIOS). Coldplug loaded
+  `amdgpu` from the full module tree; DMUB/VCN/SMU firmware loaded, Display Core v3.2.351 on DCN 3.1.2,
+  `fb0: amdgpudrmfb` became primary. `hook.sh` selected RADV:
+  `Vulkan driver in use: radv (GPU_VULKAN=auto; CPU compositing=0)`, i.e. the Radeon composites; not SwiftShader/CPU.
+  boot-2's `install.log` copied firmware (4236 files), patched (10), kmod (4) and modules (880) to the NVMe.
+- The stick was **newer than `usb/`** in `hook.sh`, `install.sh` and `gbos.cfg`: AMD detection for `amdgpu|radeon`
+  and PCI vendor `1002`, `ro.gbos.gpu_driver`, RADV-aware IRQ link, RADV keeps Google's blur/animation defaults,
+  `GPU_WAIT`, and the serial shown in the installer prompt (the exact serial is still required; no bypass). Those
+  three files were copied back per AGENTS.md. Only `FIRMWARE_SOURCE.txt` was deliberately kept from the repo (it
+  also records the IPU6 commit).
+- Vendored the complete driver payload into `usb/`: all 575 `firmware/amdgpu` blobs plus the other families
+  (4236 firmware files), both module trees (880 files, `6.18.21-gbos-whl` and `+`, build-id
+  `4d803beec71e76b14f64e69050e72b40da45847a719fd4515b5f967bbdf3b0c3`), 4 `kmod/*.ko`, and all 10 `patched/`
+  files including `vulkan.radv.so` (sha256 `8534cbde5c6972a5c723fcb51d676acc458710393461cb6911d0943b4eaac0e0`)
+  and `vulkan.swiftshader.so`. `build.sh` skips its release downloads when these are present.
+  Verified with `sha256sum -c` against all 5130 stick driver files: byte-for-byte match.
+- The repo had no `gfx1036` / `680M` / `7735HS` / `RDNA2` mention or test evidence before this; the generic
+  AMD path (patched minigbm/libgbm + RADV) now has boot-log evidence on RDNA2 as well as the older RENOIR/Picasso
+  machines. No kernel/config change was needed: `amdgpu.ko` comes in the module bundle and is coldplugged by modalias.
+
 ## Goal
 Run the Googlebook `lapis` Android userspace on an i5-8365U (Whiskey Lake). That CPU lacks GFNI, AVX-VNNI,
 SHA-NI, 256-bit VAES/VPCLMULQDQ, AVX-IFMA and AVX-512; the lapis binaries use them.

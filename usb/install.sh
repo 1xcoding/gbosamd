@@ -428,12 +428,15 @@ if [ "$INSTALL_MODE" = clean ]; then
   fi
   say ""
   say "EVERYTHING ON THIS DISK WILL BE ERASED (Windows, files, all partitions)."
-  say "To continue, type the serial number exactly as shown. Anything else cancels."
+  # Show the serial in the input prompt itself so the user can just copy it into the line. The value still has to be typed exactly:
+  # the confirmation is the deliberate step that protects the NVMe (no bypass is added here).
+  say "To continue, type the serial number printed below, exactly. Anything else cancels."
+  say "   Serial to type: $SERIAL"
   CONFIRM=$(sed -n 's/.*gbos_install_confirm=\([^ ]*\).*/\1/p' /proc/cmdline)
   if [ -n "$CONFIRM" ]; then
     REPLY=$CONFIRM; say "(serial taken from the kernel command line: $REPLY)"
   else
-    ask "serial> "
+    ask "serial ($SERIAL)> "
   fi
   [ "$REPLY" = "$SERIAL" ] || halt_here "Cancelled. Nothing was written to $TD."
 
@@ -501,7 +504,7 @@ else
   if [ -n "$CONFIRM" ]; then
     REPLY=$CONFIRM; say "(confirmation taken from the kernel command line: $REPLY)"
   else
-    ask "confirm> "
+    ask "confirm ($SERIAL or yes)> "
   fi
   case "$REPLY" in "$SERIAL"|[yY]|[yY][eE][sS]) ;; *) halt_here "Cancelled. Nothing was written to $TD.";; esac
 
