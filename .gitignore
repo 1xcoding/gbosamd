@@ -81,3 +81,14 @@ ov5678_lsc.txt
 # signed with the same key). Whether release builds are committed is the maintainer's call.
 /usb/gbos86-updater.apk
 /usb/gbos86-updater.apk.idsig
+
+# Local hand-copy update packs and mounts of the stick. They can contain boot logs with
+# hardware/serial details; publish only the reviewed scripts, never a raw stick dump.
+/gbos-update/
+/gbos/
+/update-pack/
+
+# OS cruft
+.DS_Store
+Thumbs.db
+*.swp

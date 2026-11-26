@@ -1,5 +1,10 @@
 # gbos-x86 handoff
 
+## 2026-11-26: publication prep (README, .gitignore, GitHub access)
+- README now documents the verified hand-copy update path (no `.img`/`dd`, `/data` and `/metadata` kept, serial still required for a clean install) and links `AGENT_UPDATE_PACK.md`. It also records that `MODE=update`/menu 4 live only in the rebuilt EFI: `stage0_init.sh` is embedded in `BOOTX64.EFI`, while `ACTION=update` works with the committed kernel #64.
+- Corrected stale README facts: `BOOTX64.EFI` is build #64 (not #30), the firmware/module trees and Vulkan HALs are vendored and committed (not "not committed"), and `usb/modules/`, `usb/patched/vulkan.*.so` are listed in the repository map.
+- `.gitignore` additionally excludes local update packs/stick mounts and OS cruft; it already ignored Google images, built `.img` files, keys and logs. No tracked file was affected.
+
 ## 2026-11-26: faster driver boot and update-only boot for the Ryzen 7 7735HS stick
 - Evidence (MEGABOOK K16S, kernel #64, boot-1/boot-2): the biggest wait was the spoken stick menu (`a11y` at 3.66 s,
   `boot menu: choice 1` at 14.03 s, choice 2 at 8.26 s), not the drivers. Coldplug was already complete

@@ -55,6 +55,7 @@ Fedora/RHEL with SELinux enforcing: the scripts add `:z` to the docker bind moun
 |---|---|
 | Boot to desktop, setup, Google sign-in | From USB or internal NVMe/eMMC |
 | Persistent data | NVMe/eMMC install or USB looper image: `/data` and `/metadata` are ext4 partitions |
+| In-place update, no wipe | Verified on hardware 2026-11-26 (Ryzen 7 7735HS): copy the changed files into the stick's existing `gbos/` folder, boot, choose **2**. Apps, settings, `/data` and `/metadata` are kept. `ACTION=update` makes it non-interactive; a full clean install still requires typing the serial. See [Updating an installed gbOS86](#updating-an-installed-gbos86-no-wipe-no-img) |
 | Wi-Fi | Intel 9560 (CNVi `8086:9df0`) + linux-firmware |
 | Bluetooth | Intel 9560 USB (`8087:0aaa`) via our `btusb` |
 | Sound | Legacy HDA + Realtek ALC3254, speakers, headset jack, internal mic, HDMI |
@@ -87,6 +88,7 @@ UEFI firmware
          ├─ finds the gbos volume: USB stick (FAT label GBOS) or system volume (GBOSSYS)
          ├─ loads i915, logs to gbos/logs/boot-N/
          ├─ MODE=install → gbos/install.sh (NVMe/eMMC installer/updater), never boots Android
+         ├─ MODE=update  → gbos/install.sh, update-only: system files and kernel, never /data or /metadata
          ├─ mounts super.img's erofs partitions (system, vendor, product, ...) via loop + dm-linear
          ├─ runs gbos/hook.sh (all Android-side workarounds, editable without a kernel rebuild)
          ├─ mounts /data, /metadata (ext4 partitions if present, else tmpfs)
@@ -236,8 +238,11 @@ The kernel (#31) builds drivers for most Intel-era laptops as **modules**, and b
 
 **Honest limits.** Thirty-six machines have been booted (below); anything not on that list is built and wired but untested on
 hardware. Sound on SOF machines needs the codec's mixer controls to match the generated config (best effort);
-suspend/resume, fingerprint readers, IPU6 cameras and NVIDIA/AMD discrete GPUs are not covered. Build the payload with
-`tools/fetch_firmware.sh` (firmware, not committed) and `kernel/isa_emu_patch/build_generic*.sh` (modules, not committed).
+suspend/resume, fingerprint readers, IPU6 cameras and NVIDIA/AMD discrete GPUs are not covered. The payload used by the
+Ryzen 7 7735HS laptop is **vendored**: `usb/firmware/`, both `usb/modules/lib/modules/6.18.21-gbos-whl*/` trees and
+`usb/patched/vulkan.{radv,swiftshader}.so` are committed, and `build.sh` skips its release downloads when they are present
+(so a rebuild works offline). Refresh them with `tools/fetch_firmware.sh` and `kernel/isa_emu_patch/build_generic*.sh`
+only when intentionally changing the driver set. Google's OS images and built `.img` files are never committed.
 
 ## Microsoft Surface Laptop 7 (Intel, Core Ultra 7 266V / Lunar Lake)
 
@@ -298,23 +303,24 @@ driver inside Google's userspace under QEMU.
 | `usb/hook.sh` | Android workarounds, run by stage0 before switch_root; writes `gbos.rc` (init services) |
 | `usb/stick_fat.sh` | Sourced by `hook.sh`/`install.sh`: FAT health check at boot (`fat-check.txt`), read-only remount of the gbos volume at shutdown |
 | `usb/early_patch.sh` | Sourced from `gbos.cfg`; binds the patched libz/libcrypto before stage0's first `dmctl` |
-| `usb/install.sh` | NVMe/eMMC/SATA installer and updater (`MODE=install`) |
+| `usb/install.sh` | NVMe/eMMC/SATA installer and updater (`MODE=install`); with `ACTION=update` it only refreshes system files and keeps `/data`, `/metadata`, apps and settings |
 | `usb/sysupdate.sh`, `usb/sysupdate.pub` | system updates without the stick: signed bundles, checked and switched in by stage0 (from `early_patch.sh`), rollback; the public key (placeholder until the project's is committed). [`docs/system-update.md`](docs/system-update.md) |
 | `updater-app/` | the gbOS86 Updater app (plain Java, `updater-app/build.sh`): checks the signed feed on GitHub, downloads updates (experimental: a new Google build straight from Google), stages them through a root init service, and checks the system for modifications |
 | `tools/release.sh` | the maintainer's release command: every check (git, Google build, key, tests, Googlebook OS feed lines), then publish |
 | `tools/publish_system_update.sh`, `tools/super_parts.py` | publish a signed update on GitHub releases for the app; prove `super.img` can be rebuilt from Google's download |
 | `usb/apex_patch.sh` | binds the patched libcrypto over the APEX copies (run from init.rc) |
-| `usb/gbos.cfg` | user settings: `MODE` (ask/live/install/boot), `DENSITY`, `RESOLUTION`, `LOAD_I915`, ... |
+| `usb/gbos.cfg` | user settings: `MODE` (ask/live/install/update/boot), `ACTION=update` (commented out in the repo; enable it in the stick's copy for a non-interactive update), `DENSITY`, `RESOLUTION`, `LOAD_I915`, ... |
 | `tools/make_gbos86_image.sh` | builds the flashable gbOS86 USB image into `dist/` |
 | `usb/audio/` | audio HAL config for the HDA card |
 | `usb/ksu/` | KernelSU's manager app and daemon (installed on the stick by `build.sh`) |
-| `usb/out/BOOTX64.EFI` | **current kernel** (build #30: #29 + gbOS86 boot menu), boots directly from UEFI |
-| `usb/patched/`, `usb/libkm_compat.so` | patched Google libraries; `usb/patched/MANIFEST` (generated) lists each patch with the sha256 of its original |
+| `usb/out/BOOTX64.EFI` | **current kernel** (build #64), boots directly from UEFI. It embeds `stage0_init.sh` at build time: changing that script alone does not change the boot menu, the EFI must be rebuilt (`sh kernel/build_kernel.sh`) |
+| `usb/modules/` | vendored depmod'ed module trees for `6.18.21-gbos-whl` and `6.18.21-gbos-whl+`, including `amdgpu.ko`; mounted by `hwdetect.sh` over `/lib/modules` |
+| `usb/patched/`, `usb/libkm_compat.so` | patched Google libraries plus the vendored RADV and SwiftShader Vulkan HALs for AMD; `usb/patched/MANIFEST` (generated) lists each patch with the sha256 of its original |
 | `tools/swiftshader-android/` | builds SwiftShader as Android's Vulkan HAL (docker + NDK) for AMD GPUs |
-| `usb/kmod/` | `btusb`, `btintel`, `btrtl` built for kernel #29 |
+| `usb/kmod/` | `btusb`, `btintel`, `btrtl` and `v4l2loopback` built for the shipped kernel |
 | `usb/installer/` | Alpine `sfdisk`/`mke2fs`/`e2fsck`/`mkfs.fat`/`blkid` + musl (`tools/fetch_installer_tools.sh`) |
 | `usb/a11y/` | stage0 screen reader: `start.sh`/`stop.sh` + `espeakup`, `espeak-ng` (English), `amixer` (`tools/fetch_a11y_tools.sh`) |
-| `usb/firmware/` | Intel Wi-Fi + Bluetooth firmware, `regulatory.db` |
+| `usb/firmware/` | vendored firmware: Intel Wi-Fi/Bluetooth, Realtek, MediaTek, Qualcomm, AMD and others, plus `regulatory.db` |
 | `usb/soft_gk`, `gatekeeper/` | software Gatekeeper binary and source |
 | `usb/make_super.py`, `make_bootdisk.py`, `make_initramfs.py` | build `super.img`, the fake ChromeOS boot disk, the stage0 initramfs |
 | `kernel/configure_whl.py` | kernel config for this laptop (from Google's recovery kernel config) |
@@ -339,8 +345,9 @@ driver inside Google's userspace under QEMU.
 - **p2 (`GBOS`)**: 6 GiB FAT32 (`super.img`, installer, patches).
 Booting shows the **gbOS86 boot menu** with a 10-second timeout:
 - **1) Live from USB** (runs purely in RAM/tmpfs; nothing saved).
-- **2) Install or update on internal SSD** (erases the internal disk and installs gbOS86).
+- **2) Install or update on internal SSD** (offers Update, Reinstall, dual-boot or logs-only; Update keeps apps and data, Reinstall wipes and asks for the serial).
 - **3) Boot the installed system** (offered and default when an internal install exists).
+- **4) Update only** (`MODE=update`, added in `usb/stage0_init.sh`): goes straight to the updater with no install/wipe question. It appears only after the kernel is rebuilt, because `stage0_init.sh` is embedded in `BOOTX64.EFI`; the committed EFI (build #64) still has items 1–3. Until it is rebuilt, use **2** with `ACTION=update` in the stick's `gbos/gbos.cfg` for the same non-interactive result.
 
 #### 2. Looper Persistent Image (`gbOS86-looper-YYYYMMDD.img`)
 Creates a full portable install directly inside the flash drive image, matching the internal disk layout:
@@ -386,6 +393,12 @@ When installing onto a drive with existing operating systems (Windows or Linux),
 
 - **If gbOS is already installed:**
   The installer offers **1) Update** (keeps your apps and data, updates system files and kernel), **2) Reinstall** (clean wipe), or **3) Only save logs**.
+
+#### Update without a new image
+You do not need to rebuild or reflash the stick for a small boot-script fix: copy only the changed files into the
+existing `gbos/` folder on the stick (see [Updating an installed gbOS86](#updating-an-installed-gbos86-no-wipe-no-img)).
+With `ACTION=update` in the stick's `gbos/gbos.cfg` the Update/Reinstall question is skipped, but a full clean install
+still asks for the serial. The repo keeps that line commented out so builds do not wipe or update silently.
 
 During installation, live progress bars indicate system image and driver/firmware copying, followed by fast sha256 verification.
 
@@ -491,6 +504,25 @@ mostly automated; [`porting.md`](porting.md) is the full procedure:
 3. `sh tools/test_port_scripts.sh` runs the scripts' patch-binding logic under the stick's busybox;
 4. copy to the stick and run **1 (Update)**; `PATCH-STATUS N applied, 0 not applied` in `stage0-dmesg.txt` confirms the patches
    bound. Data carries over; going back to an older build requires a data wipe.
+
+## Updating an installed gbOS86 (no wipe, no .img)
+
+Confirmed on hardware on 2026-11-26 with a MEGABOOK K16S AMD 7000 (Ryzen 7 7735HS, Radeon 680M). For a change to a
+boot script (`hook.sh`, `hwdetect.sh`, `install.sh`, `gbos.cfg`, ...) you only need the existing USB stick:
+
+1. Copy the changed files from the update pack into the stick's **existing** `gbos/` folder, replacing the old ones.
+   Nothing else on the stick is touched: keep `super.img`, `EFI/`, `logs/`, `metadata.img` and the `GBOS_DATA`/`GBOS_META`
+   partitions. No `.img`, no `dd`, no reflash.
+2. Eject the stick safely, boot from it and choose **2**. With `ACTION=update` in the stick's `gbos.cfg` the update runs
+   without asking Update/Reinstall; without it, pick **1) Update** in the installer.
+3. `/data`, `/metadata`, installed apps and settings are preserved. Older installs without `system.manifest`/`.stamps`
+   get one full verified copy first. A full clean install still requires typing the disk serial; there is no bypass.
+
+The agent building such a pack must state explicitly what to delete (usually nothing), each `source -> destination` copy,
+and what must **not** be copied. The workflow and a worked example are in [`AGENT_UPDATE_PACK.md`](AGENT_UPDATE_PACK.md).
+Files that live inside the kernel image, notably `usb/stage0_init.sh`, cannot be installed this way: they go into
+`source-only/`, and the new boot menu item 4 / `MODE=update` only exists after `sh kernel/build_kernel.sh` rebuilds
+`BOOTX64.EFI`. The repo copy of `gbos.cfg` keeps `#ACTION=update` commented out; only the stick/update-pack copy enables it.
 
 ## Safety
 - Full clean install erases the **entire** internal disk (NVMe, eMMC or SATA); typing the serial number is required. Dual-boot mode preserves existing OS partitions and only writes into unallocated free space.
