@@ -98,7 +98,15 @@ modprobe zram && log "hook: zram loaded" || log "hook: modprobe zram FAILED"
 FWP=/sys/module/firmware_class/parameters/path
 if [ "$HWDETECT" != 0 ] && [ -f $G/hwdetect.sh ] && [ -d $G/modules/lib/modules ]; then
   . $G/hwdetect.sh
-  gbos_hwdetect 15
+  if [ "${GBOS_HWDETECT_DONE:-0}" = 1 ]; then
+    # stage0 already bound this module tree and coldplugged every modalias in this same shell. A second full pass
+    # loads nothing on the AMD laptop (boot-1: 51 -> 51 modules) but rescans sysfs; just refresh hwdetect.txt.
+    # The full pass stays as the fallback when stage0 had no module tree (GBOS_HWDETECT_DONE unset).
+    log "hook: hwdetect already done in stage0; refreshing the report only"
+    gbos_hw_report
+  else
+    gbos_hwdetect 15
+  fi
   # zram (Android's mmd_setup aborts without it, see "zram setup failed" in crash.txt) must be loadable: when it is not in the
   # initramfs the early modprobe above fails, and the module tree from the stick is mounted only now.
   grep -q '^zram ' /proc/modules || { modprobe zram && log "hook: zram loaded (after hwdetect)" || log "hook: modprobe zram FAILED (after hwdetect)"; }

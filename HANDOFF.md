@@ -1,5 +1,30 @@
 # gbos-x86 handoff
 
+## 2026-11-26: faster driver boot and update-only boot for the Ryzen 7 7735HS stick
+- Evidence (MEGABOOK K16S, kernel #64, boot-1/boot-2): the biggest wait was the spoken stick menu (`a11y` at 3.66 s,
+  `boot menu: choice 1` at 14.03 s, choice 2 at 8.26 s), not the drivers. Coldplug was already complete
+  (`47 -> 49 -> 49` modules, `devices after 0s`, `== missing firmware` empty), `card1:amdgpu` + RADV were selected
+  with `CPU compositing=0`, and the early libcrypto patch was active. No kernel rebuild for speed is justified.
+- `hwdetect.sh`: `gbos_load_soundwire_codecs` now skips the Intel SoundWire codec preload on AuthenticAMD machines
+  (this laptop has legacy HDA/ALC269, no SoundWire devices; the old preload only tainted the kernel). `SOUNDWIRE_PRELOAD=1`
+  restores it. `gbos_hwdetect` sets `GBOS_HWDETECT_DONE` after a full pass. `hook.sh` is sourced by stage0 in the same
+  shell, so it now only refreshes `hwdetect.txt` when that marker is set instead of doing a second full coldplug
+  (boot-1: `51 -> 51` modules, ~0.3 s of rescanning); the full pass remains as the fallback when stage0 had no module tree.
+- Update-only boot: `stage0_init.sh` adds menu choice 4 (only with GBOSSYS present) and accepts `MODE=update` in
+  `gbos.cfg`; `install.sh` maps `MODE=update` to `ACTION=update`, so an update boot cannot reach the disk-wiping code.
+  Installs made **before** updater metadata existed (no `sysupdate.sh`/`system.manifest`/`.stamps` on GBOSSYS) now force a
+  full copy+verify and drop stale stamps; `sysupdate.sh menu1-finish/stamp-set` then creates the metadata for future updates.
+  `GBOS_DATA`/`GBOS_META` are still never mounted or formatted on this path; clean install/dual-boot still require the serial.
+- **Deployment caveat:** `stage0_init.sh` is inside `BOOTX64.EFI`, not a file on the stick. No docker/kernel-build volume is
+  available on this machine, so menu 4 and `MODE=update` take effect only after the next kernel build. The scripts that do
+  live on the stick (`hook.sh`, `hwdetect.sh`, `install.sh`) were copied to `/home/droid/gbos/gbos/` and byte-verified. For an
+  update today, the stick's editable `gbos.cfg` has `ACTION=update` enabled: menu choice 2 becomes update-only, no erase and
+  no serial prompt; the repo keeps it commented out as the default.
+- Checks here: `sh -n` on all changed scripts, `test_install_dirs.sh`, `test_sdw_link_skip.sh`, `test_gpu_select.sh` pass.
+  `test_system_update.sh` needs a busybox with the full applet set (only the stick's minimal busybox is present);
+  `test_boot_tuning.sh` (stale `GBOS_GPU_IRQ_LINK` block) and `test_deploy_stick.sh` (macOS eject path) fail before and after
+  these edits. No hardware boot of the new scripts yet.
+
 ## 2026-11-26: Ryzen 7 7735HS / Radeon 680M drivers vendored from the working stick
 - Hardware evidence from `/home/droid/gbos/gbos/logs/boot-1/`: MEGABOOK K16S AMD 7000, Ryzen 7 7735HS
   (`family 0x19 model 0x44`), AMD display controller `1002:1681` (YELLOW_CARP, Rembrandt VBIOS). Coldplug loaded

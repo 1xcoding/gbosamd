@@ -86,6 +86,13 @@ gbos_load_tps68470_children() {
 gbos_load_soundwire_codecs() {
   [ -z "$GBOS_SDW_REQ" ] || return 0
   GBOS_SDW_REQ=1
+  # SoundWire is an Intel PCH bus. AMD platforms (MEGABOOK K16S: Ryzen 7 7735HS, legacy HDA/ALC269) have no
+  # SoundWire codecs: the preload only taints the kernel and costs time (2026-11-26 boot-1 log).
+  # SOUNDWIRE_PRELOAD=1 in gbos.cfg forces the old behaviour on unusual hardware.
+  if [ "${SOUNDWIRE_PRELOAD:-0}" != 1 ] && grep -q 'AuthenticAMD' "${GBOS_CPUINFO:-/proc/cpuinfo}" 2>/dev/null; then
+    log "hwdetect: AMD platform, no SoundWire codec preload (legacy HDA/ACP)"
+    return 0
+  fi
   if modprobe -a -q snd-soc-rt1320-sdw snd-soc-rt721-sdca snd-soc-rt711-sdca snd-soc-rt1316-sdw snd-soc-rt715-sdca 2>/dev/null; then
     log "hwdetect: SoundWire codec modules requested ($1)"
   else
@@ -565,6 +572,9 @@ gbos_hwdetect() {
   if gbos_modules_mount && gbos_modopts; then
     gbos_load_soundwire_codecs "before coldplug"
     gbos_coldplug && gbos_wait_devices ${1:-15}
+    # hook.sh is sourced by stage0 in the same shell: remember that the full pass already happened,
+    # so it can refresh only the report instead of rescanning every modalias a second time.
+    GBOS_HWDETECT_DONE=1
   fi
   # The brightness keys/backlight need acpi_video when the panel has no native backlight.
   [ -d /sys/class/backlight ] && [ -z "$(ls /sys/class/backlight 2>/dev/null)" ] && modprobe -q video 2>/dev/null

@@ -76,7 +76,7 @@ done
 mkdir -p /gbos
 DEV=$STICK; FROM=stick; SELMODE=
 # gbOS86 boot menu, shown when booting from the stick. The stick's gbos.cfg can skip it:
-#   MODE=install -> installer/updater, MODE=live (or BOOT_FROM=stick) -> live from the stick,
+#   MODE=install -> installer/updater, MODE=update -> updater only, MODE=live (or BOOT_FROM=stick) -> live from the stick,
 #   MODE=boot -> the NVMe install if there is one, else live. Unset/MODE=ask -> menu.
 boot_menu() {
   def=1; [ -n "$SYS" ] && def=3
@@ -90,10 +90,11 @@ boot_menu() {
     echo "   1) Run gbOS86 live from this USB (nothing is saved)"
     echo "   2) Install or update gbOS86 on this laptop's internal SSD"
     [ -n "$SYS" ] && echo "   3) Boot the installed gbOS86"
-    echo; printf "   Choose 1-%s [default %s in %s s]: " "$([ -n "$SYS" ] && echo 3 || echo 2)" $def $mt
+    [ -n "$SYS" ] && echo "   4) Update the installed gbOS86 (keeps apps, accounts and settings)"
+    echo; printf "   Choose 1-%s [default %s in %s s]: " "$([ -n "$SYS" ] && echo 4 || echo 2)" $def $mt
   } > /dev/tty1
   c=; read -t $mt -r c < /dev/tty1; echo > /dev/tty1
-  case "$c" in 1|2) ;; 3) [ -n "$SYS" ] || c=$def;; *) c=$def;; esac
+  case "$c" in 1|2) ;; 3|4) [ -n "$SYS" ] || c=$def;; *) c=$def;; esac
   log "boot menu: choice $c (default $def)"
   CHOICE=$c
 }
@@ -115,6 +116,7 @@ if [ -n "$STICK" ]; then
   [ -f /a11y/start.sh ] && { log "a11y: starting the screen reader"; . /a11y/start.sh; [ -f /a11y/active ] || MENU_T=; }
   case "$CFGMODE" in
     install) CHOICE=2;;
+    update) if [ -n "$SYS" ]; then CHOICE=4; else log "MODE=update: no installed gbOS86 found, booting live"; CHOICE=1; fi;;
     live) CHOICE=1;;
     boot) if [ -n "$SYS" ]; then CHOICE=3; else CHOICE=1; fi;;
     *) boot_menu;;
@@ -123,6 +125,7 @@ if [ -n "$STICK" ]; then
     1) SELMODE=boot;;
     2) SELMODE=install;;
     3) DEV=$SYS; FROM=nvme;;
+    4) SELMODE=update;;
   esac
 elif [ -n "$SYS" ]; then
   DEV=$SYS; FROM=nvme
@@ -150,7 +153,7 @@ SHELL_AT=none; LOAD_I915=auto; LOAD_WIFI=0; EXTRA_SLEEP=0; MODE=boot
 [ -n "$SELMODE" ] && MODE=$SELMODE
 # Reset temporary one-shot MODE=live back to MODE=ask on USB stick so future boots prompt the user
 [ "$FROM" = stick ] && [ -f $G/gbos.cfg ] && grep -q '^MODE=live' $G/gbos.cfg 2>/dev/null && sed -i 's/^MODE=live/MODE=ask/' $G/gbos.cfg 2>/dev/null || true
-case "$MODE" in install) ;; *) MODE=boot;; esac
+case "$MODE" in install|update) ;; *) MODE=boot;; esac
 [ $FROM = nvme ] && MODE=boot
 # System updates (docs/system-update.md): early_patch.sh, sourced by gbos.cfg above, normally did this already (GBOS_SYSUPDATE_RAN).
 # Fallback for a gbos.cfg without that line: the same function from early_patch.sh, before hwdetect and super.img.
@@ -186,10 +189,10 @@ elif [ "$LOAD_I915" = 1 ]; then
   sleep 2; mdev -s
 fi
 
-# Install to NVMe instead of booting (gbos.cfg MODE=install on the stick). install.sh never returns.
-if [ "$MODE" = install ]; then
-  [ -f $G/install.sh ] || fail "MODE=install but gbos/install.sh is missing"
-  log "MODE=install: running gbos/install.sh"; . $G/install.sh
+# Install or update the NVMe install instead of booting (menu 2/4 or gbos.cfg MODE=install/update). install.sh never returns.
+if [ "$MODE" = install ] || [ "$MODE" = update ]; then
+  [ -f $G/install.sh ] || fail "MODE=$MODE but gbos/install.sh is missing"
+  log "MODE=$MODE: running gbos/install.sh"; . $G/install.sh
   fail "install.sh returned"
 fi
 

@@ -127,6 +127,9 @@ tool sfdisk --version > /dev/null 2>&1 || die "partitioning tools in gbos/instal
 # ACTION=update in gbos.cfg: don't erase anything. Save the installed system's last 3 boots of logs
 # to this boot's log dir on the stick, then bring its gbos/ files and kernel up to the stick's.
 # GBOS_DATA and GBOS_META (apps, accounts, settings) are not touched.
+# Menu 4 / MODE=update is an update-only boot: stage0 set MODE, so force the non-erasing path here. A cfg's ACTION
+# cannot turn it back into an install, and the update branch below never reaches the disk-wiping code.
+[ "$MODE" = update ] && ACTION=update
 # The EFI partition of the internal disk that holds $1 (GBOSSYS). The stick's own EFI partition is also labelled EFI, so a label lookup
 # can return the wrong one: take the EFI system partition (GPT type) from the same disk, labels only as a fallback.
 internal_efi() {
@@ -180,6 +183,13 @@ if [ "${ACTION:-install}" = update ]; then
   # (not labelled GBOS_EFI) without that file is some other OS's: never write to it.
   SHARED_EFI=0; [ -f /mnt/nefi/EFI/gbos86/BOOTX64.EFI ] && SHARED_EFI=1
   [ "$NEFI" = "$(findfs LABEL=GBOS_EFI 2>/dev/null)" ] || [ $SHARED_EFI = 1 ] || die "$NEFI is not a gbOS86 EFI partition (no EFI/gbos86/BOOTX64.EFI); nothing was changed"
+  # Installs made before the updater existed have no sysupdate.sh/system.manifest/.stamps on GBOSSYS. They need a full
+  # copy and verify; also drop old stamps so no later update can skip files against metadata from that first install.
+  if [ ! -f /mnt/nsys/gbos/sysupdate.sh ] || [ ! -f /mnt/nsys/gbos/system.manifest ]; then
+    say "  Older install without updater metadata: copying and verifying the whole system set."
+    UPDATE_FULL=1
+    rm -rf /mnt/nsys/gbos/.stamps
+  fi
   say "Saving the installed system's logs to the stick (gbos/logs/boot-$N/nvme-logs) ..."
   save_logs /mnt/nsys/gbos 3
   # Which system sets: the stick's and the installed one (seq, Google build, commit). Refuse an older Google build over a newer one:
