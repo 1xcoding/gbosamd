@@ -1,5 +1,9 @@
 # gbos-x86 handoff
 
+## 2026-11-26: README переписан с нуля
+- По просьбе владельца форка удалены демо-видео/картинки и длинные таблицы. README теперь короткий, на русском: что работает, как собрать (`./build.sh`), как прошить, как обновить копированием файлов, как пересобрать ядро, какие есть ограничения.
+- Явно указано, что сейчас проверен только Ryzen 7 7735HS / Radeon 680M и что поддержку остальных GPU владелец добавит позже.
+
 ## 2026-11-26: publication prep (README, .gitignore, GitHub access)
 - README now documents the verified hand-copy update path (no `.img`/`dd`, `/data` and `/metadata` kept, serial still required for a clean install) and links `AGENT_UPDATE_PACK.md`. It also records that `MODE=update`/menu 4 live only in the rebuilt EFI: `stage0_init.sh` is embedded in `BOOTX64.EFI`, while `ACTION=update` works with the committed kernel #64.
 - Corrected stale README facts: `BOOTX64.EFI` is build #64 (not #30), the firmware/module trees and Vulkan HALs are vendored and committed (not "not committed"), and `usb/modules/`, `usb/patched/vulkan.*.so` are listed in the repository map.
