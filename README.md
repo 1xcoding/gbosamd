@@ -1,11 +1,12 @@
 # gbOS86 (gbosamd)
 
-Googlebook OS (Android-десктоп `lapis` от Google) на обычном x86-ноутбуке. Грузится с флешки или ставится на внутренний NVMe/eMMC/SATA, работает Play Store. Это форк под AMD: сейчас проверен **Ryzen 7 7735HS + Radeon 680M (RDNA2, `1002:1681`)** на MEGABOOK K16S. Поддержку остальных GPU добавляю позже — не только Ryzen 7 7735HS.
+Googlebook OS (Android-десктоп `lapis` от Google) на обычном x86-ноутбуке. Грузится с флешки или ставится на внутренний NVMe/eMMC/SATA, работает Play Store. Это форк под AMD с упором на поддержку Ryzen APU/integrated graphics.
 
 ## Что есть сейчас
 
 - UEFI-ядро `6.18.21-gbos-whl` (#64) с KernelSU и эмуляцией недостающих инструкций; грузится напрямую как `BOOTX64.EFI`.
-- На AMD — RADV на Radeon, SwiftShader как запасной CPU-рендер; на Intel — i915/xe из исходного проекта.
+- AMD/Ryzen iGPU: `amdgpu` (GCN SI/CIK, Vega, RDNA/RDNA2/RDNA3/RDNA3.5) + `radeon` fallback, RADV по умолчанию при наличии `vulkan.radv.so`, SwiftShader как CPU-fallback. Firmware в `usb/firmware/amdgpu/` покрывает семейства Ryzen APU: Raven/Raven2, Picasso, Renoir/Lucienne, Cezanne/Barcelo/Green Sardine, Van Gogh, Rembrandt/Yellow Carp, Mendocino, Phoenix/Hawk Point, Strix Point/Krackan/Strix Halo.
+- На Intel — i915/xe из исходного проекта.
 - Драйверы уже в репозитории: `usb/firmware/`, `usb/modules/`, `usb/patched/vulkan.*.so`. Скачивать их отдельно не нужно.
 - Обновление без перепрошивки: несколько файлов копируются в уже существующую папку `gbos/` на флешке; `/data`, `/metadata`, приложения и настройки сохраняются (`AGENT_UPDATE_PACK.md`). Полная чистка по-прежнему требует ручного ввода серийника — обходов нет.
 - `ACTION=update` в `gbos.cfg` на флешке делает обновление без вопроса Update/Reinstall. В репозитории эта строка закомментирована.
@@ -80,7 +81,7 @@ sh tools/test_gpu_select.sh
 
 ## Ограничения
 
-- AMD и RADV — эксперимент; не все GPU и не все дискретные видеокарты поддерживаются. Поддержку буду расширять.
+- AMD/RADV поддержка Ryzen iGPU широкая по конфигу/firmware, но не все устройства проверены на реальном железе; дискретные AMD GPU требуют отдельной проверки.
 - Встроенный OTA Google не работает: новая сборка Google портируется вручную (`porting.md`).
 - SELinux работает в permissive-режиме; устройство не следует считать безопасным.
 - `usb/patched/` и `usb/libkm_compat.so` — изменённые проприетарные библиотеки Google. Образы Google в репозиторий не попадают. gbOS86 не связан с Google официально.

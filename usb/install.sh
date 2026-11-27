@@ -131,16 +131,22 @@ tool sfdisk --version > /dev/null 2>&1 || die "partitioning tools in gbos/instal
 # cannot turn it back into an install, and the update branch below never reaches the disk-wiping code.
 [ "$MODE" = update ] && ACTION=update
 # The EFI partition of the internal disk that holds $1 (GBOSSYS). The stick's own EFI partition is also labelled EFI, so a label lookup
-# can return the wrong one: take the EFI system partition (GPT type) from the same disk, labels only as a fallback.
+# can return the wrong one: take the EFI system partition (GPT type) from the same disk first. Label fallbacks are only accepted when they
+# resolve to a partition on that same disk, never the installer stick.
 internal_efi() {
   [ -b "$1" ] || return 0
   _d=/dev/$(basename "$(readlink -f /sys/class/block/$(basename $1)/..)")
+  _stick_disk=${STICKDISK:-}
   _e=$(tool sfdisk -d $_d 2>/dev/null | awk 'toupper($0) ~ /TYPE=C12A7328-F81F-11D2-BA4B-00A0C93EC93B/ {print $1; exit}')
-  [ -n "$_e" ] || _e=$(findfs LABEL=GBOS_EFI 2>/dev/null)
-  [ -n "$_e" ] || _e=$(findfs LABEL=EFI 2>/dev/null)
-  [ -n "$_e" ] || _e=$(findfs LABEL=SYSTEM 2>/dev/null)
-  [ -n "$_e" ] || _e=$(findfs LABEL=ESP 2>/dev/null)
-  [ -n "$_e" ] || _e=$(findfs LABEL=SYSTEM_DRV 2>/dev/null)
+  if [ -z "$_e" ]; then
+    for _lbl in GBOS_EFI EFI SYSTEM ESP SYSTEM_DRV; do
+      _cand=$(findfs LABEL=$_lbl 2>/dev/null) || continue
+      [ -b "$_cand" ] || continue
+      _cand_disk=$(basename "$(readlink -f /sys/class/block/$(basename $_cand)/.. 2>/dev/null)" 2>/dev/null)
+      [ "$_cand_disk" = "$_stick_disk" ] && continue
+      [ "$_cand_disk" = "$(basename $_d)" ] && { _e=$_cand; break; }
+    done
+  fi
   echo "$_e"
 }
 NSYS=$(findfs LABEL=GBOSSYS 2>/dev/null)
@@ -494,12 +500,17 @@ else
   [ -z "$(findfs LABEL=GBOSSYS 2>/dev/null)$(findfs LABEL=GBOS_DATA 2>/dev/null)" ] \
     || die "a gbOS86 install already exists on this machine: choose Update (keeps your data) or a full clean install, never a second dual-boot"
   tool sfdisk -d $TD 2>/dev/null | grep -q '^label: gpt' || die "dual-boot needs a GPT disk; $TD is not"
-  # The EFI system partition: GPT type first (Windows labels it "SYSTEM", "ESP", "EFI" or nothing), the usual labels as a fallback.
+  # The EFI system partition: GPT type first (Windows labels it "SYSTEM", "ESP", "EFI" or nothing). Label fallbacks only if on the target disk.
   TARGET_EFI=$(tool sfdisk -d $TD 2>/dev/null | awk 'toupper($0) ~ /TYPE=C12A7328-F81F-11D2-BA4B-00A0C93EC93B/ {print $1; exit}')
-  [ -n "$TARGET_EFI" ] || TARGET_EFI=$(findfs LABEL=EFI 2>/dev/null)
-  [ -n "$TARGET_EFI" ] || TARGET_EFI=$(findfs LABEL=SYSTEM 2>/dev/null)
-  [ -n "$TARGET_EFI" ] || TARGET_EFI=$(findfs LABEL=ESP 2>/dev/null)
-  [ -n "$TARGET_EFI" ] || TARGET_EFI=$(findfs LABEL=SYSTEM_DRV 2>/dev/null)
+  if [ -z "$TARGET_EFI" ]; then
+    for _lbl in EFI SYSTEM ESP SYSTEM_DRV; do
+      _cand=$(findfs LABEL=$_lbl 2>/dev/null) || continue
+      [ -b "$_cand" ] || continue
+      _cand_disk=$(basename "$(readlink -f /sys/class/block/$(basename $_cand)/.. 2>/dev/null)" 2>/dev/null)
+      [ "$_cand_disk" = "$STICKDISK" ] && continue
+      [ "$_cand_disk" = "$T" ] && { TARGET_EFI=$_cand; break; }
+    done
+  fi
   [ -n "$TARGET_EFI" ] && [ -b "$TARGET_EFI" ] || die "no EFI system partition found on $TD"
   mkdir -p /mnt/nefi
   mount -t vfat -o ro $TARGET_EFI /mnt/nefi || die "cannot mount the EFI system partition $TARGET_EFI"

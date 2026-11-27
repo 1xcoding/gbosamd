@@ -169,6 +169,10 @@ detect_host_hardware() {
     0x1002)
       DETECTED_GPU_VENDOR="AMD"
       DETECTED_GPU_NAME="AMD Radeon Graphics"
+      if command -v lspci >/dev/null 2>&1; then
+        _amd_vga=$(lspci -nn 2>/dev/null | grep -Ei '(vga|3d|display).*\[1002:' | head -n1 | sed -e 's/^.*: //' -e 's/ *\[1002:[0-9a-f]*\].*//')
+        [ -n "$_amd_vga" ] && DETECTED_GPU_NAME="$_amd_vga"
+      fi
       DETECTED_LOAD_I915=auto
       DETECTED_XE_PARAMS=""
       DETECTED_GPU_SW=auto

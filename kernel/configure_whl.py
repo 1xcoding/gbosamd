@@ -83,6 +83,11 @@ _y('BT_HCIBTUSB_BCM', 'BT_HCIBTUSB_MTK', 'BT_HCIBTUSB_RTL', 'BT_HCIBTUSB_INTEL')
 _m('DRM_I915')
 _y('ACPI_VIDEO', 'BACKLIGHT_CLASS_DEVICE', 'DRM_I915_BACKLIGHT_HELPER')
 _m('DRM_XE')  # Arrow Lake and newer; optional
+# AMD Radeon GPUs (GCN 1.0+, Vega, RDNA 1/2/3/4) - amdgpu covers integrated APUs and discrete GPUs.
+# radeon covers legacy pre-GCN/early GCN cards that amdgpu does not handle in SI/CIK default config.
+_y('DRM_AMDGPU_SI', 'DRM_AMDGPU_CIK')
+_m('DRM_AMDGPU', 'DRM_AMDGPU_USERPTR')
+_m('DRM_RADEON')
 # Touchpad / keyboard / sensors / ISH
 _y('PINCTRL_AMD', 'PINCTRL_INTEL', 'PINCTRL_SUNRISEPOINT', 'PINCTRL_ICELAKE', 'PINCTRL_TIGERLAKE', 'PINCTRL_ALDERLAKE',
    'PINCTRL_METEORLAKE', 'PINCTRL_JASPERLAKE', 'PINCTRL_ELKHARTLAKE', 'PINCTRL_LAKEFIELD', 'PINCTRL_GEMINILAKE',
@@ -126,6 +131,8 @@ _m('DELL_LAPTOP', 'DELL_WMI', 'DELL_SMBIOS', 'DELL_WMI_DESCRIPTOR', 'THINKPAD_AC
 # has not been compiled with CONFIG_AMD_PMC", ~40% battery overnight; issue 51). Binds by ACPI id (AMDI0005..) through coldplug.
 # AMD_PMF is left out: it needs AMDTEE + AMD_SFH_HID and is not required for S0i3.
 _m('AMD_PMC')
+# AMD platform: sensor fusion hub on some Ryzen laptops (HID sensors), energy reporting
+_m('AMD_SFH_HID', 'SENSORS_AMD_ENERGY')
 # Storage / card reader / webcam / ethernet
 _y('MMC', 'USB_VIDEO_CLASS')
 _m('MMC_SDHCI', 'MMC_SDHCI_PCI', 'MMC_REALTEK_PCI', 'MISC_RTSX_PCI', 'MISC_RTSX_USB', 'R8169', 'E1000E', 'IGC',
